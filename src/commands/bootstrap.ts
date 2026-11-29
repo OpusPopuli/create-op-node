@@ -1010,7 +1010,8 @@ async function resolveSupabaseUrl(opts: BootstrapOptions): Promise<string> {
     supabaseUrl = unwrap(
       await p.text({
         message: 'Public-facing Supabase URL (what browsers + microservices use to reach kong)?',
-        placeholder: 'https://supabase.civicfeed.tx',
+        // Kong is reached on the auth host init declared: auth-<region>.
+        placeholder: `https://auth-${opts.region ?? '<region>'}.<your domain>`,
         validate: (v) => {
           if (!v) return 'required';
           return SAFE_URL_RE.test(v)

@@ -61,6 +61,22 @@ describe('renderProdTfvars', () => {
     expect(out).toContain('r2_location_hint = "EEU"');
   });
 
+  it('names every host for the region, as the live nodes are named', () => {
+    const out = renderProdTfvars({ domain: 'civicfeed.tx', region: 'us-tx' });
+    expect(out).toContain('api_subdomain = "api-us-tx"');
+    expect(out).toContain('app_subdomain = "app-us-tx"');
+  });
+
+  it('lets an explicit subdomain win over the region name', () => {
+    const out = renderProdTfvars({
+      domain: 'civicfeed.tx',
+      region: 'us-tx',
+      apiSubdomain: 'gateway',
+    });
+    expect(out).toContain('api_subdomain = "gateway"');
+    expect(out).toContain('app_subdomain = "app-us-tx"');
+  });
+
   it('declares the auth route and the guarded assets host, named for the region', () => {
     const out = renderProdTfvars({ domain: 'civicfeed.tx', region: 'us-tx' });
     expect(out).toContain('auth_subdomain = "auth-us-tx"');

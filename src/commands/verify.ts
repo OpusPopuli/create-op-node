@@ -22,9 +22,19 @@ import { looksLikeNodeRepo } from '../lib/noderepo.js';
 import { checkDiskSpace, formatGb, type DiskSpace } from '../lib/disk.js';
 import { HOST_MEMORY_PROBE_SCRIPT, HOST_MEMORY_PROBE_URL, parseHostMemoryBody } from '../lib/host-memory-probe.js';
 
+/**
+ * The API host verify probes when --api-host isn't given. init names hosts
+ * `<role>-<region>` (opuspopuli-node's prod.tfvars), so a node set up with a
+ * region serves its API at api-<region>.<domain>; without one, api.<domain>.
+ */
+export function defaultApiHost(domain: string, region?: string): string {
+  return region ? `api-${region}.${domain}` : `api.${domain}`;
+}
+
 interface VerifyOptions {
   domain?: string;
   apiHost?: string;
+  region?: string;
   cfToken?: string;
   cfTokenFile?: string;
   cfAccountId?: string;
@@ -621,7 +631,18 @@ export const verifyCommand = new Command('verify')
   .addOption(
     new Option('--domain <domain>', 'Domain to probe (e.g. example.org → checks api.example.org)'),
   )
-  .addOption(new Option('--api-host <host>', 'Override the API hostname (default: api.<domain>)'))
+  .addOption(
+    new Option(
+      '--region <slug>',
+      'Region label set during init (e.g. us-ca); the API is then checked at api-<region>.<domain>',
+    ),
+  )
+  .addOption(
+    new Option(
+      '--api-host <host>',
+      'Override the API hostname (default: api-<region>.<domain>, or api.<domain> without --region)',
+    ),
+  )
   .addOption(new Option('--cf-token <token>', 'Cloudflare API token (enables tunnel-status probe)'))
   .addOption(
     new Option('--cf-token-file <path>', 'Read CF token from a file (avoids exposing it via ps)'),
@@ -672,7 +693,7 @@ export const verifyCommand = new Command('verify')
     const certWarnDays = resolveCertWarnDays(opts);
     const cfToken = resolveCfToken(opts);
 
-    const apiHost = localOnly ? '' : (opts.apiHost ?? `api.${domain}`);
+    const apiHost = localOnly ? '' : (opts.apiHost ?? defaultApiHost(domain ?? '', opts.region));
     const images = opts.image ?? [];
     const ollama = await resolveOllamaVerifyInput(opts);
     const nodeEnv = await resolveNodeEnvVerifyInput(opts);

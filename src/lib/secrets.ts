@@ -215,17 +215,19 @@ export interface ProdTfvarsInput {
   project?: string;
   /** Operator's registered domain in Cloudflare (e.g. `civicfeed.tx`). */
   domain: string;
-  /** Subdomain for the API tunnel (e.g. `api`). Default: `api`. */
+  /** Subdomain for the API tunnel. Default: `api-<region>`, or `api`
+   *  without a region. */
   apiSubdomain?: string;
-  /** Subdomain for the Cloudflare Pages frontend (e.g. `app`). Default: `app`. */
+  /** Subdomain for the frontend. Default: `app-<region>`, or `app` without a
+   *  region. */
   appSubdomain?: string;
   /** Local port the API Gateway listens on inside the Studio. Default: 8080. */
   tunnelApiPort?: number;
   /** R2 region hint. Default: `WNAM` (Western North America). */
   r2LocationHint?: string;
-  /** Region slug (e.g. `us-ca`). Names the auth and assets hosts
-   *  `auth-<region>` / `assets-<region>`, as the live nodes do; without it
-   *  they're `auth` / `assets`. */
+  /** Region slug (e.g. `us-ca`). Names every host `<role>-<region>` —
+   *  api, app, auth, assets — as the live nodes are named, so regions can
+   *  share a zone without colliding. Without it they're bare. */
   region?: string;
   /** Ruleset phases the zone already has a ruleset in (the Cloudflare probe
    *  reports them). Then this node mustn't create its own: it writes
@@ -244,11 +246,11 @@ export interface ProdTfvarsInput {
  */
 export function renderProdTfvars(input: ProdTfvarsInput): string {
   const project = input.project ?? 'opuspopuli';
-  const api = input.apiSubdomain ?? 'api';
-  const app = input.appSubdomain ?? 'app';
+  const suffix = input.region ? `-${input.region}` : '';
+  const api = input.apiSubdomain ?? `api${suffix}`;
+  const app = input.appSubdomain ?? `app${suffix}`;
   const port = input.tunnelApiPort ?? 8080;
   const r2 = input.r2LocationHint ?? 'WNAM';
-  const suffix = input.region ? `-${input.region}` : '';
   const occupied = input.occupiedRulesetPhases ?? [];
 
   return `# =============================================================================

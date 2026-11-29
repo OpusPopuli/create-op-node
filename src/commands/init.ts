@@ -157,7 +157,7 @@ function printWelcomeNote(opts: InitOptions): void {
         ].join('\n')
       : [
           'This walks you from a sealed Mac Studio + a Cloudflare account to a',
-          'live federation node serving traffic at api.<your-domain>.',
+          'live federation node serving traffic at api-<region>.<your-domain>.',
           '',
           pc.dim('Phase 1: laptop side (now) — Cloudflare, GitHub, Terraform Cloud.'),
           pc.dim('Phase 2: Studio side — run `create-op-node bootstrap` on the Mac.'),

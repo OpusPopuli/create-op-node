@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   collectImage,
+  defaultApiHost,
   mergeOllamaModelConfig,
   runVerify,
   summarize,
@@ -655,5 +656,15 @@ describe('runVerify — model limit cross-check', () => {
     );
     expect(phase(report)?.status).toBe('fail');
     expect(phase(report)?.detail).toContain('"two"');
+  });
+});
+
+describe('defaultApiHost', () => {
+  it('uses the region-named host init declares', () => {
+    expect(defaultApiHost('civicfeed.tx', 'us-tx')).toBe('api-us-tx.civicfeed.tx');
+  });
+
+  it('falls back to api.<domain> without a region', () => {
+    expect(defaultApiHost('civicfeed.tx')).toBe('api.civicfeed.tx');
   });
 });

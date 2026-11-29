@@ -1,5 +1,5 @@
 /**
- * Off-LAN TLS handshake probe. Verify uses this to confirm `api.<domain>`
+ * Off-LAN TLS handshake probe. Verify uses this to confirm the API host
  * actually negotiates a real, in-date cert from anywhere on the internet
  * before bothering with HTTP probes.
  *
