@@ -166,18 +166,30 @@ function printWelcomeNote(opts: InitOptions): void {
   );
 }
 
-// Region label (used as the Keychain service suffix + R2 prefix).
+/**
+ * A region slug: lowercase letters, digits and inner hyphens, 2–32 chars. It
+ * names hosts (`auth-<region>.<domain>`), so it must be a valid DNS label: no
+ * dot (`us.ca` would nest a subdomain) and no hyphen at either end.
+ */
+export const REGION_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/;
+const REGION_SLUG_HINT = 'lowercase letters, digits and inner hyphens; 2–32 chars (e.g. us-ca)';
+
+// Region label (used as the Keychain service suffix, R2 prefix and host names).
 async function resolveRegion(opts: InitOptions): Promise<string> {
-  return opts.region
-    ? opts.region
-    : unwrap(
-        await p.text({
-          message: 'Short region label (used as the Keychain service suffix + R2 prefix)?',
-          placeholder: 'us-ca',
-          validate: (v) =>
-            /^[a-z0-9-]{2,32}$/.test(v ?? '') ? undefined : 'lowercase letters, digits, hyphens; 2–32 chars',
-        }),
-      );
+  if (opts.region) {
+    if (!REGION_SLUG.test(opts.region)) {
+      p.cancel(`--region "${opts.region}": ${REGION_SLUG_HINT}.`);
+      process.exit(1);
+    }
+    return opts.region;
+  }
+  return unwrap(
+    await p.text({
+      message: 'Short region label (used as the Keychain service suffix, R2 prefix and host names)?',
+      placeholder: 'us-ca',
+      validate: (v) => (REGION_SLUG.test(v ?? '') ? undefined : REGION_SLUG_HINT),
+    }),
+  );
 }
 
 // Warn if the operator passed flags that don't apply to --local-only. They'd
@@ -410,6 +422,8 @@ async function openInfraPr(args: {
     const tfvars = renderProdTfvars({
       project: opts.project ?? 'opuspopuli',
       domain: publicConfig.domain,
+      region,
+      occupiedRulesetPhases: publicConfig.occupiedRulesetPhases,
     });
     await commitFile({
       token: ghToken,
@@ -675,6 +689,8 @@ export interface PublicConfig {
   cfZone: string;
   tfToken: string;
   tfOrg: string;
+  /** Ruleset phases the zone already has a ruleset in (see probeCloudflareToken). */
+  occupiedRulesetPhases: string[];
 }
 
 /** Prompt for + verify Cloudflare and Terraform Cloud creds. Exits the
@@ -704,7 +720,7 @@ async function collectPublicConfig(opts: InitOptions): Promise<PublicConfig> {
   const cfZone = await collectId(opts.cfZone, `Cloudflare zone ID for ${domain}`);
 
   const cfSpin = p.spinner();
-  cfSpin.start('Verifying Cloudflare token + 5 scopes…');
+  cfSpin.start('Verifying Cloudflare token + 7 scopes…');
   const cfProbe = await probeCloudflareToken({
     token: cfToken,
     accountId: cfAccount,
@@ -716,7 +732,15 @@ async function collectPublicConfig(opts: InitOptions): Promise<PublicConfig> {
     p.cancel('Fix the token in the Cloudflare dashboard, then re-run.');
     process.exit(1);
   }
-  cfSpin.stop(pc.green('✓ Cloudflare token valid, 5 scopes present.'));
+  cfSpin.stop(pc.green('✓ Cloudflare token valid, 7 scopes present.'));
+  if (cfProbe.occupiedRulesetPhases.length > 0) {
+    p.log.warn(
+      `This zone already has a ruleset in ${cfProbe.occupiedRulesetPhases.join(', ')}. ` +
+        `prod.tfvars will leave the zone's rulesets alone (manage_zone_rulesets = false), ` +
+        `and the plan will refuse the map-shapes host until you adopt that ruleset or ` +
+        `have its owner guard this host — see the TODO in prod.tfvars.`,
+    );
+  }
 
   // ---- Terraform Cloud token ---------------------------------------------
   const tfToken = await collectSecret(
@@ -749,7 +773,15 @@ async function collectPublicConfig(opts: InitOptions): Promise<PublicConfig> {
     ),
   );
 
-  return { domain, cfToken, cfAccount, cfZone, tfToken, tfOrg };
+  return {
+    domain,
+    cfToken,
+    cfAccount,
+    cfZone,
+    tfToken,
+    tfOrg,
+    occupiedRulesetPhases: cfProbe.occupiedRulesetPhases,
+  };
 }
 
 async function collectSecret(

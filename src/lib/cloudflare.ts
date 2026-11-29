@@ -24,6 +24,10 @@ interface ProbeInput {
 export interface ProbeResult {
   ok: boolean;
   issues: string[];
+  /** Ruleset phases where the zone ALREADY has a ruleset (a dashboard one,
+   *  or another region's workspace on a shared zone). A zone holds one per
+   *  phase, so this node's Terraform mustn't try to create its own there. */
+  occupiedRulesetPhases: string[];
 }
 
 /**
@@ -85,10 +89,12 @@ function shortError(body: unknown): string {
 interface ScopeCheck {
   name: string;
   path: string;
-  /** Endpoints that 404 when the underlying feature isn't enabled but the scope
-   *  IS present (e.g. R2 before "Enable R2"). We treat those as passes with a
-   *  note rather than failures. */
+  /** Endpoints that 404 when the scope IS present but there's nothing there
+   *  yet: R2 before "Enable R2", or a ruleset phase with no ruleset. We treat
+   *  those as passes rather than failures. */
   treat404AsPass?: boolean;
+  /** A ruleset phase entrypoint: a 200 means the phase is already occupied. */
+  rulesetPhase?: string;
 }
 
 export async function probeCloudflareToken(input: ProbeInput): Promise<ProbeResult> {
@@ -100,13 +106,13 @@ export async function probeCloudflareToken(input: ProbeInput): Promise<ProbeResu
     issues.push(
       "Couldn't reach Cloudflare (network error or timeout). Check your connection and retry.",
     );
-    return { ok: false, issues };
+    return { ok: false, issues, occupiedRulesetPhases: [] };
   }
   if (verify.status !== 200) {
     issues.push(
       `Token verify failed (HTTP ${verify.status}): ${shortError(verify.body)}`,
     );
-    return { ok: false, issues };
+    return { ok: false, issues, occupiedRulesetPhases: [] };
   }
 
   // ---- Scope probes ----
@@ -116,35 +122,66 @@ export async function probeCloudflareToken(input: ProbeInput): Promise<ProbeResu
     { name: 'Account : Cloudflare Tunnel : Edit', path: `/accounts/${input.accountId}/cfd_tunnel` },
     { name: 'Account : Workers R2 Storage : Edit', path: `/accounts/${input.accountId}/r2/buckets` },
     { name: 'Account : Cloudflare Pages : Edit', path: `/accounts/${input.accountId}/pages/projects` },
+    // The zone's cache and custom-firewall rulesets, which serve and guard the
+    // published map shapes (opuspopuli-node infra/cloudflare/assets.tf). A
+    // zone with no ruleset in a phase yet answers 404, which still means the
+    // token could read it. Like the DNS probe, this proves read access; Edit
+    // is only proven at apply.
+    rulesetCheck('Zone : Cache Rules : Edit', input.zoneId, 'http_request_cache_settings'),
+    rulesetCheck('Zone : Zone WAF : Edit', input.zoneId, 'http_request_firewall_custom'),
   ];
+  const occupiedRulesetPhases: string[] = [];
 
   for (const check of checks) {
     const res = await get(input.token, check.path);
-    if (res.status === 200) continue;
-    if (res.status === 404 && check.treat404AsPass) continue;
-    if (res.status === 0) {
-      issues.push(`Couldn't reach Cloudflare while checking ${check.name} (network error or timeout).`);
-    } else if (res.status === 401 || res.status === 403) {
-      issues.push(`Missing scope: ${check.name}`);
-    } else if (
-      res.status === 400 &&
-      typeof res.body === 'object' &&
-      res.body !== null &&
-      'errors' in res.body &&
-      Array.isArray((res.body as { errors: Array<{ code?: number }> }).errors) &&
-      (res.body as { errors: Array<{ code?: number }> }).errors.some((e) => e.code === 10042)
-    ) {
-      // R2 not enabled yet — actionable, not a scope problem.
-      issues.push(
-        `R2 not enabled on this account. ` +
-          `Enable it once in Cloudflare dashboard → R2 → Get started, then re-run.`,
-      );
-    } else {
-      issues.push(`${check.name} probe returned HTTP ${res.status}: ${shortError(res.body)}`);
+    if (res.status === 200 && check.rulesetPhase) {
+      occupiedRulesetPhases.push(check.rulesetPhase);
     }
+    const issue = scopeIssue(check, res);
+    if (issue) issues.push(issue);
   }
 
-  return { ok: issues.length === 0, issues };
+  return { ok: issues.length === 0, issues, occupiedRulesetPhases };
+}
+
+/** What a scope probe's answer says is wrong, or null when it passed. */
+function scopeIssue(
+  check: ScopeCheck,
+  res: { status: number; body: unknown },
+): string | null {
+  if (res.status === 200) return null;
+  if (res.status === 404 && check.treat404AsPass) return null;
+  if (res.status === 0) {
+    return `Couldn't reach Cloudflare while checking ${check.name} (network error or timeout).`;
+  }
+  if (res.status === 401 || res.status === 403) return `Missing scope: ${check.name}`;
+  if (res.status === 400 && hasErrorCode(res.body, 10042)) {
+    // R2 not enabled yet — actionable, not a scope problem.
+    return (
+      `R2 not enabled on this account. ` +
+      `Enable it once in Cloudflare dashboard → R2 → Get started, then re-run.`
+    );
+  }
+  return `${check.name} probe returned HTTP ${res.status}: ${shortError(res.body)}`;
+}
+
+function hasErrorCode(body: unknown, code: number): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'errors' in body &&
+    Array.isArray((body as { errors: Array<{ code?: number }> }).errors) &&
+    (body as { errors: Array<{ code?: number }> }).errors.some((e) => e.code === code)
+  );
+}
+
+function rulesetCheck(name: string, zoneId: string, phase: string): ScopeCheck {
+  return {
+    name,
+    path: `/zones/${zoneId}/rulesets/phases/${phase}/entrypoint`,
+    treat404AsPass: true,
+    rulesetPhase: phase,
+  };
 }
 
 /* ------------------------------------------------------------------ *

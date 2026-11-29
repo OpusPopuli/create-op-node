@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { listIgnoredLocalOnlyFlags, summarizePhases } from '../src/commands/init.js';
+import { REGION_SLUG, listIgnoredLocalOnlyFlags, summarizePhases } from '../src/commands/init.js';
 
 describe('summarizePhases', () => {
   it('runs every phase in production mode (no flag)', () => {
@@ -82,5 +82,24 @@ describe('listIgnoredLocalOnlyFlags', () => {
 
   it('treats skipWait=false as not passed (commander default)', () => {
     expect(listIgnoredLocalOnlyFlags({ skipWait: false })).toEqual([]);
+  });
+});
+
+describe('REGION_SLUG', () => {
+  it.each(['us-ca', 'tx', 'eu-west-2', 'a1'])('accepts %s', (slug) => {
+    expect(REGION_SLUG.test(slug)).toBe(true);
+  });
+
+  // The slug names hosts (auth-<region>.<domain>), so it must be one DNS label.
+  it.each([
+    ['a dot, which would nest a subdomain', 'us.ca'],
+    ['a trailing hyphen', 'us-'],
+    ['a leading hyphen', '-us'],
+    ['upper case', 'US-CA'],
+    ['one character', 'u'],
+    ['more than 32 characters', 'a'.repeat(33)],
+    ['an underscore', 'us_ca'],
+  ])('refuses %s', (_label, slug) => {
+    expect(REGION_SLUG.test(slug)).toBe(false);
   });
 });
