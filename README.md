@@ -321,19 +321,19 @@ npx create-op-node reset --region us-ca --wipe-images
 ## Verifying a live node
 
 ```bash
-npx create-op-node verify --domain your-domain.example
+npx create-op-node verify --domain your-domain.example --region us-ca
 ```
 
 Off-LAN health probe of a live node, runnable from anywhere with internet
 access. The main phases (alongside the node-local `.env` checks for
 `SUPABASE_URL`, backups and disk headroom):
 
-1. **TLS handshake** to `api.<domain>:443` — surfaces cert subject, issuer,
+1. **TLS handshake** to `api-<region>.<domain>:443` (`api.<domain>` without `--region`) — surfaces cert subject, issuer,
    and days-to-expiry. Warns when the cert is within `--cert-warn-days`
    of expiring (default 14d). Negative expiries render as
    `expired Nd ago`.
-2. **`GET https://api.<domain>/health`** must return 200.
-3. **`POST https://api.<domain>/api`** with `{ __typename }` must return a
+2. **`GET https://<api host>/health`** must return 200.
+3. **`POST https://<api host>/api`** with `{ __typename }` must return a
    valid GraphQL envelope (catches the "TLS green, but a misconfigured
    proxy returns HTML" case).
 4. **Ollama model presence** (optional, node-local) — asserts the configured
@@ -388,8 +388,10 @@ npx create-op-node verify \
 
 `--cf-token-file` is preferred over `--cf-token` for cron / systemd
 invocations — the latter ends up in `ps` output, the former doesn't.
-Use `--api-host <host>` to override the default `api.<domain>`
-construction when your node exposes the API at a different subdomain.
+Pass `--region` so the API host matches what `init` declared
+(`api-<region>.<domain>`); without it the default is `api.<domain>`. Use
+`--api-host <host>` to override either when your node exposes the API at a
+different subdomain.
 
 Run it **on the node** (from the region repo dir) to also catch model
 drift with zero extra flags — the Ollama phase reads `LLM_MODEL` from the
