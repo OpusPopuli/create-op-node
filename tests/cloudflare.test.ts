@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('probeCloudflareToken', () => {
-  it('returns ok=true when verify + all 5 scope probes return 200', async () => {
+  it('returns ok=true when verify + all 7 scope probes return 200', async () => {
     installFetch(() => ({ status: 200, body: { success: true } }));
 
     const result = await probeCloudflareToken({
@@ -84,6 +84,75 @@ describe('probeCloudflareToken', () => {
         expect.stringContaining('Workers R2 Storage'),
       ]),
     );
+  });
+
+  it('probes the two zone ruleset scopes the published map shapes need', async () => {
+    const fetchFn = installFetch(() => ({ status: 200, body: { success: true } }));
+
+    await probeCloudflareToken({ token: TOKEN, accountId: ACCOUNT, zoneId: ZONE });
+
+    const paths = fetchFn.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        `/client/v4/zones/${ZONE}/rulesets/phases/http_request_cache_settings/entrypoint`,
+        `/client/v4/zones/${ZONE}/rulesets/phases/http_request_firewall_custom/entrypoint`,
+      ]),
+    );
+  });
+
+  it('passes a zone with no ruleset yet (404), but names a ruleset scope the token lacks', async () => {
+    installFetch((path) => {
+      if (path.endsWith('/tokens/verify')) return { status: 200, body: { success: true } };
+      if (path.includes('http_request_cache_settings')) {
+        return { status: 404, body: { success: false, errors: [] } };
+      }
+      if (path.includes('http_request_firewall_custom')) {
+        return { status: 403, body: { success: false, errors: [{ code: 9109, message: 'forbidden' }] } };
+      }
+      return { status: 200, body: { success: true } };
+    });
+
+    const result = await probeCloudflareToken({ token: TOKEN, accountId: ACCOUNT, zoneId: ZONE });
+
+    expect(result.ok).toBe(false);
+    expect(result.issues).toEqual(['Missing scope: Zone : Zone WAF : Edit']);
+  });
+
+  it('names a missing Cache Rules scope', async () => {
+    installFetch((path) => {
+      if (path.endsWith('/tokens/verify')) return { status: 200, body: { success: true } };
+      if (path.includes('http_request_cache_settings')) {
+        return { status: 403, body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] } };
+      }
+      if (path.includes('http_request_firewall_custom')) {
+        return { status: 404, body: { success: false, errors: [] } };
+      }
+      return { status: 200, body: { success: true } };
+    });
+
+    const result = await probeCloudflareToken({ token: TOKEN, accountId: ACCOUNT, zoneId: ZONE });
+
+    expect(result.issues).toEqual(['Missing scope: Zone : Cache Rules : Edit']);
+  });
+
+  it('reports a ruleset phase the zone already occupies, and none when both are empty', async () => {
+    installFetch((path) => {
+      if (path.includes('http_request_cache_settings')) {
+        return { status: 404, body: { success: false, errors: [] } };
+      }
+      return { status: 200, body: { success: true } };
+    });
+    const occupied = await probeCloudflareToken({ token: TOKEN, accountId: ACCOUNT, zoneId: ZONE });
+    expect(occupied.ok).toBe(true);
+    expect(occupied.occupiedRulesetPhases).toEqual(['http_request_firewall_custom']);
+
+    installFetch((path) =>
+      path.includes('/rulesets/')
+        ? { status: 404, body: { success: false, errors: [] } }
+        : { status: 200, body: { success: true } },
+    );
+    const empty = await probeCloudflareToken({ token: TOKEN, accountId: ACCOUNT, zoneId: ZONE });
+    expect(empty.occupiedRulesetPhases).toEqual([]);
   });
 
   it('surfaces "R2 not enabled" with an actionable message (code 10042)', async () => {

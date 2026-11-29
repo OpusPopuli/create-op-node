@@ -61,6 +61,33 @@ describe('renderProdTfvars', () => {
     expect(out).toContain('r2_location_hint = "EEU"');
   });
 
+  it('declares the auth route and the guarded assets host, named for the region', () => {
+    const out = renderProdTfvars({ domain: 'civicfeed.tx', region: 'us-tx' });
+    expect(out).toContain('auth_subdomain = "auth-us-tx"');
+    expect(out).toContain('assets_subdomain     = "assets-us-tx"');
+    expect(out).toContain('enable_shapes_assets = true');
+    expect(out).toContain('manage_zone_rulesets = true');
+  });
+
+  it('leaves an occupied zone\'s rulesets alone, with a TODO, rather than guess', () => {
+    const out = renderProdTfvars({
+      domain: 'civicfeed.tx',
+      region: 'us-tx',
+      occupiedRulesetPhases: ['http_request_firewall_custom'],
+    });
+    expect(out).toContain('manage_zone_rulesets = false');
+    expect(out).toContain('TODO before merging');
+    expect(out).toContain('http_request_firewall_custom');
+    // Never claims another workspace guards this host on its own.
+    expect(out).not.toMatch(/^assets_guarded_elsewhere/m);
+  });
+
+  it('names the auth and assets hosts plainly without a region', () => {
+    const out = renderProdTfvars({ domain: 'civicfeed.tx' });
+    expect(out).toContain('auth_subdomain = "auth"');
+    expect(out).toContain('assets_subdomain     = "assets"');
+  });
+
   it('quote-escapes a domain with special chars', () => {
     const out = renderProdTfvars({ domain: 'has"quote.test' });
     expect(out).toContain('domain_name = "has\\"quote.test"');
