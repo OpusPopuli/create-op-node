@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0](https://github.com/OpusPopuli/create-op-node/compare/v0.23.0...v0.24.0) (2026-11-29)
+
+
+### Features
+
+* **init:** name the api and app hosts for the region too ([#133](https://github.com/OpusPopuli/create-op-node/issues/133)) ([6cfcfaf](https://github.com/OpusPopuli/create-op-node/commit/6cfcfafa6162aea78ced80e231646c25e28c16de))
+
 ## [0.23.0](https://github.com/OpusPopuli/create-op-node/compare/v0.22.0...v0.23.0) (2026-11-29)
 
 
